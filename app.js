@@ -24,12 +24,14 @@ function defaults() {
     car: { name: '', plate: '', year: '', fuelType: '휘발유', odo: 0 },
     fuel: [], maint: [], insurance: [], tax: [],
     intervals: DEFAULT_INTERVALS.map(x => ({ ...x })),
+    dismissed: [], // 꺼 둔 알림
   };
 }
+let currentAlertKeys = [];
 function normalize(s) {
   const d = defaults();
   const out = { ...d, ...s, car: { ...d.car, ...(s.car || {}) } };
-  for (const k of ['fuel', 'maint', 'insurance', 'tax', 'intervals']) if (!Array.isArray(out[k])) out[k] = d[k];
+  for (const k of ['fuel', 'maint', 'insurance', 'tax', 'intervals', 'dismissed']) if (!Array.isArray(out[k])) out[k] = d[k];
   return out;
 }
 function load() {
@@ -245,26 +247,31 @@ const VIEWS = {
 
     // 알림
     const alerts = [];
-    if (!S.car.name) alerts.push({ lv: 'ok', t: '차량 정보를 먼저 등록해 주세요', s: '설정 탭에서 차 이름과 주행거리를 입력할 수 있어요', go: 'settings' });
+    // key: 알림을 끌 때 기억하는 이름. 상황이 바뀌면(새로 교체, 단계 변화 등) key가 달라져서 다시 나타나요
+    if (!S.car.name) alerts.push({ key: 'car-setup', lv: 'ok', t: '차량 정보를 먼저 등록해 주세요', s: '설정 탭에서 차 이름과 주행거리를 입력할 수 있어요', go: 'settings' });
     const unknownN = maintStatus().filter(m => m.level === 'unknown').length;
-    if (unknownN) alerts.push({ lv: 'ok', t: `교체 시기를 모르는 항목 ${unknownN}개`, s: '다음 정비 때 확인해서 기록해 두세요', go: 'maint' });
+    if (unknownN) alerts.push({ key: `unknown:${unknownN}`, lv: 'ok', t: `교체 시기를 모르는 항목 ${unknownN}개`, s: '다음 정비 때 확인해서 기록해 두세요', go: 'maint' });
     for (const m of maintStatus()) {
       if (m.level === 'bad' || m.level === 'warn') {
         const parts = [];
         if (m.kmLeft !== null) parts.push(m.kmLeft < 0 ? `${km(-m.kmLeft)} 초과` : `${km(m.kmLeft)} 남음`);
         if (m.daysLeft !== null) parts.push(m.daysLeft < 0 ? `${-m.daysLeft}일 지남` : `${m.daysLeft}일 남음`);
-        alerts.push({ lv: m.level, t: `${m.item} 교체 ${m.level === 'bad' ? '시기가 지났어요' : '시기가 다가와요'}`, s: parts.join(' · '), go: 'maint' });
+        alerts.push({ key: `maint:${m.item}:${m.last.date}:${m.level}`, lv: m.level, t: `${m.item} 교체 ${m.level === 'bad' ? '시기가 지났어요' : '시기가 다가와요'}`, s: parts.join(' · '), go: 'maint' });
       }
     }
     for (const r of S.insurance) {
       const d = daysUntil(r.end);
       if (d >= 0 && d <= 30 && !S.insurance.some(o => o !== r && o.type === r.type && o.start > r.start)) {
-        alerts.push({ lv: d <= 7 ? 'bad' : 'warn', t: `${r.type} 만기 D-${d}`, s: `${r.company || ''} · ${fmtDate(r.end)} 만기`, go: 'money' });
+        alerts.push({ key: `ins:${r.id}:${r.end}:${d <= 7 ? 'bad' : 'warn'}`, lv: d <= 7 ? 'bad' : 'warn', t: `${r.type} 만기 D-${d}`, s: `${r.company || ''} · ${fmtDate(r.end)} 만기`, go: 'money' });
       }
     }
     const now = new Date(); const ts = taxStatus(now.getFullYear()); const mo = now.getMonth() + 1;
-    if (mo === 6 && !ts.first) alerts.push({ lv: 'warn', t: '자동차세 1기분 납부 기간이에요', s: '6월 16일 ~ 6월 30일', go: 'money' });
-    if (mo === 12 && !ts.second) alerts.push({ lv: 'warn', t: '자동차세 2기분 납부 기간이에요', s: '12월 16일 ~ 12월 31일', go: 'money' });
+    if (mo === 6 && !ts.first) alerts.push({ key: `tax:${now.getFullYear()}:1`, lv: 'warn', t: '자동차세 1기분 납부 기간이에요', s: '6월 16일 ~ 6월 30일', go: 'money' });
+    if (mo === 12 && !ts.second) alerts.push({ key: `tax:${now.getFullYear()}:2`, lv: 'warn', t: '자동차세 2기분 납부 기간이에요', s: '12월 16일 ~ 12월 31일', go: 'money' });
+
+    const shown = alerts.filter(a => !S.dismissed.includes(a.key));
+    const hiddenN = alerts.length - shown.length;
+    currentAlertKeys = alerts.map(a => a.key);
 
     const maxM = Math.max(1, ...months.map(k => sumObj(sp[k])));
     const C = { fuel: 'var(--fuel)', maint: 'var(--maint)', ins: 'var(--ins)', tax: 'var(--tax)' };
@@ -277,9 +284,11 @@ const VIEWS = {
         <div class="odo">${Math.round(odo).toLocaleString('ko-KR')} <small>km</small></div>
       </div>
 
-      ${alerts.length ? `<div class="section-title">알림</div>` + alerts.map(a => `
+      ${shown.length ? `<div class="section-title">알림</div>` + shown.map(a => `
         <div class="alert ${a.lv}" data-go="${a.go}"><div>${a.lv === 'bad' ? '🚨' : a.lv === 'warn' ? '⚠️' : '👋'}</div>
-        <div><b>${esc(a.t)}</b><span class="muted">${esc(a.s)}</span></div></div>`).join('') : ''}
+        <div class="alert-body"><b>${esc(a.t)}</b><span class="muted">${esc(a.s)}</span></div>
+        <button class="alert-x" data-dismiss="${esc(a.key)}" aria-label="알림 끄기">✕</button></div>`).join('') : ''}
+      ${hiddenN ? `<button class="link-btn" data-act="show-hidden-alerts">꺼 둔 알림 ${hiddenN}개 다시 보기</button>` : ''}
 
       <div class="grid2">
         <div class="card stat"><div class="label">이번 달 지출</div><div class="value">${manwon(thisMonth)}<small>원</small></div></div>
@@ -462,7 +471,7 @@ const VIEWS = {
       <div class="card">
         <button class="btn danger" data-act="reset">모든 기록 지우기</button>
       </div>
-      <p class="muted" style="text-align:center">기록 ${S.fuel.length + S.maint.length + S.insurance.length + S.tax.length}건 · v1.8</p>
+      <p class="muted" style="text-align:center">기록 ${S.fuel.length + S.maint.length + S.insurance.length + S.tax.length}건 · v1.9</p>
     `;
   },
 };
@@ -484,6 +493,11 @@ function openSheet({ title, fields, values = {}, onSave, onDelete, saveLabel = '
     </form>`;
   $('#backdrop').hidden = false;
   document.body.style.overflow = 'hidden';
+  // 메모 칸은 글이 길어지면 자동으로 늘어남 (휴대폰은 손으로 늘릴 수 없어서)
+  $('#sheet').querySelectorAll('textarea').forEach(t => {
+    const fit = () => { t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px'; };
+    t.addEventListener('input', fit); fit();
+  });
   sheetCtx.initial = JSON.stringify(readForm()); // 처음 값 (바뀌었는지 비교용)
 }
 function sheetDirty() {
@@ -762,6 +776,12 @@ $('#tabbar').addEventListener('click', e => {
   tab = b.dataset.tab; render(); window.scrollTo(0, 0);
 });
 $('#main').addEventListener('click', e => {
+  const dis = e.target.closest('[data-dismiss]');
+  if (dis) {
+    if (!S.dismissed.includes(dis.dataset.dismiss)) S.dismissed.push(dis.dataset.dismiss);
+    commit([{ t: 'dismissed' }]); render(); toast('알림을 껐어요');
+    return;
+  }
   const go = e.target.closest('[data-go]');
   if (go) { tab = go.dataset.go; render(); window.scrollTo(0, 0); return; }
   const el = e.target.closest('[data-act]'); if (!el) return;
@@ -785,6 +805,10 @@ $('#main').addEventListener('click', e => {
       if (confirm('정말 모든 기록을 지울까요? 되돌릴 수 없어요.' + (window.CarSync && window.CarSync.user ? '\n로그인 중이라 클라우드 기록과 다른 기기의 기록도 같이 지워져요.' : '')) && confirm('한 번 더 확인할게요. 백업은 해두셨나요? 모두 지웁니다.')) {
         S = defaults(); commit([{ t: 'all' }]); render(); toast('모두 지웠어요');
       }
+      return;
+    case 'show-hidden-alerts':
+      S.dismissed = S.dismissed.filter(k => !currentAlertKeys.includes(k));
+      commit([{ t: 'dismissed' }]); render();
       return;
     case 'login': return loginForm();
     case 'logout':

@@ -115,6 +115,15 @@ main {
 .alert.bad { background: var(--bad-soft); }
 .alert.ok { background: var(--primary-soft); }
 .alert b { display: block; }
+.alert .alert-body { flex: 1; min-width: 0; }
+.alert-x {
+  border: 0; background: none; color: var(--sub);
+  font-size: 15px; line-height: 1; padding: 4px 2px 8px 10px; margin: -2px -4px 0 0;
+}
+.link-btn {
+  display: block; margin: -2px auto 10px; border: 0; background: none;
+  color: var(--primary); font-size: 13px; padding: 6px;
+}
 
 .list { background: var(--card); border-radius: var(--radius); overflow: hidden; margin-bottom: 12px; }
 .row {
@@ -200,7 +209,7 @@ main {
   -webkit-appearance: none; appearance: none;
 }
 .field input[type=date] { min-height: 46px; }
-.field textarea { min-height: 70px; resize: vertical; }
+.field textarea { min-height: 140px; resize: vertical; } /* 메모 칸: 기본 높이 2배, 글이 길어지면 자동으로 늘어남 */
 .field .hint { font-size: 12px; color: var(--sub); margin: 4px 2px 0; }
 .field.check label { display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--text); }
 .field.check input { width: 20px; height: 20px; }

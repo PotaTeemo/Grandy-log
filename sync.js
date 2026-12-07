@@ -23,12 +23,12 @@ const clean = o => JSON.parse(JSON.stringify(o ?? null));
 function notify() { window.CarApp && window.CarApp.onSync(api); }
 
 function toRemote(S) {
-  const out = { version: 1, car: clean(S.car), intervals: clean(S.intervals) };
+  const out = { version: 1, car: clean(S.car), intervals: clean(S.intervals), dismissed: clean(S.dismissed || []) };
   for (const k of KINDS) { out[k] = {}; for (const r of S[k]) out[k][r.id] = clean(r); }
   return out;
 }
 function fromRemote(d) {
-  const out = { version: d.version || 1, car: d.car || {}, intervals: d.intervals };
+  const out = { version: d.version || 1, car: d.car || {}, intervals: d.intervals, dismissed: d.dismissed };
   for (const k of KINDS) out[k] = Object.values(d[k] || {});
   return out;
 }
@@ -120,6 +120,10 @@ function mergePatch(local, r) {
   const car = {};
   for (const [f, v] of Object.entries(local.car || {})) if (!isEmpty(v) && isEmpty(rc[f])) car[f] = v;
   if (Object.keys(car).length) patch.car = car;
+  // 꺼 둔 알림: 양쪽을 합침
+  const rd = Array.isArray(r && r.dismissed) ? r.dismissed : [];
+  const addD = (local.dismissed || []).filter(k => !rd.includes(k));
+  if (addD.length) patch.dismissed = [...rd, ...addD];
   // 3) 소모품 항목: 클라우드에 없는 항목은 추가, 있는 항목은 빈칸만 채움
   const remoteIv = Array.isArray(r && r.intervals) ? clean(r.intervals) : null;
   if (!remoteIv) patch.intervals = clean(local.intervals);
@@ -177,7 +181,8 @@ function apply(ops) {
     if (op.t === 'put') p = fsM.setDoc(ref, { [op.kind]: { [op.rec.id]: clean(op.rec) } }, { merge: true });
     else if (op.t === 'del') p = fsM.updateDoc(ref, { [`${op.kind}.${op.id}`]: fsM.deleteField() });
     else if (op.t === 'car') p = fsM.setDoc(ref, { car: clean(S.car) }, { merge: true });
-    else if (op.t === 'intervals') p = fsM.setDoc(ref, { intervals: clean(S.intervals) }, { merge: true });
+    else if (op.t === 'dismissed') p = fsM.setDoc(ref, { dismissed: clean(S.dismissed || []) }, { merge: true });
+    else if (op.t === 'intervals') p =fsM.setDoc(ref, { intervals: clean(S.intervals) }, { merge: true });
     else if (op.t === 'all') p = fsM.setDoc(ref, toRemote(S));
     if (p) p.catch(fail);
   }
