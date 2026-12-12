@@ -367,8 +367,6 @@ const VIEWS = {
             <span class="bar"><i style="width:${vy.sum ? vy.t[c] / vy.sum * 100 : 0}%"></i></span>
             <span class="v">${won(vy.t[c])}</span>
           </div>`).join('')}
-        <div class="muted" style="margin:12px 0 0">${viewYear}년 월별</div>
-        ${chartHtml(yearMonths(viewYear), vy.sp, { amounts: false, label: k => Number(k.slice(5)) })}
         <p class="muted" style="margin:8px 0 0">보험은 월 보험료를 보장 기간 동안 매달 나눠 계산해요. 아직 오지 않은 달은 빼요.</p>
       </div>
 
@@ -555,7 +553,7 @@ const VIEWS = {
       <div class="card">
         <button class="btn danger" data-act="reset">모든 기록 지우기</button>
       </div>
-      <p class="muted" style="text-align:center">기록 ${S.fuel.length + S.maint.length + S.insurance.length + S.tax.length}건 · v2.0</p>
+      <p class="muted" style="text-align:center">기록 ${S.fuel.length + S.maint.length + S.insurance.length + S.tax.length}건 · v2.1</p>
     `;
   },
 };
