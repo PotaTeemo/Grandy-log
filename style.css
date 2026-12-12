@@ -15,6 +15,7 @@
   --maint: #f59e0b;
   --ins: #8b5cf6;
   --tax: #10b981;
+  --parts: #ec4899;
   --radius: 14px;
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
@@ -198,7 +199,7 @@ main {
 .cat-row { display: flex; align-items: center; gap: 10px; margin: 8px 0; font-size: 14px; }
 .cat-row .bar { flex: 1; height: 8px; background: var(--line); border-radius: 8px; overflow: hidden; }
 .cat-row .bar i { display: block; height: 100%; background: var(--c); }
-.cat-row .n { width: 62px; color: var(--sub); white-space: nowrap; }
+.cat-row .n { width: 78px; color: var(--sub); white-space: nowrap; }
 .cat-row .v { width: 92px; text-align: right; font-weight: 600; }
 
 /* sheet */
@@ -228,7 +229,8 @@ main {
   -webkit-appearance: none; appearance: none;
 }
 .field input[type=date] { min-height: 46px; }
-.field textarea { min-height: 140px; resize: vertical; } /* 메모 칸: 기본 높이 2배, 글이 길어지면 자동으로 늘어남 */
+.field textarea { min-height: 140px; resize: vertical; }
+.field textarea.short { min-height: 64px; } /* 소모품 메모: 두 줄 정도 */ /* 메모 칸: 기본 높이 2배, 글이 길어지면 자동으로 늘어남 */
 .field .hint { font-size: 12px; color: var(--sub); margin: 4px 2px 0; }
 .field.check label { display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--text); }
 .field.check input { width: 20px; height: 20px; }

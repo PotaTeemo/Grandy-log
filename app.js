@@ -193,10 +193,14 @@ function currentInsurance() {
 
 // 월별 지출 (보험은 월 보험료를 보장기간 동안 매달 반영)
 function monthKey(s) { return s.slice(0, 7); }
-// 정비비 목록: 정비 내역 + 교체 항목에 직접 입력한 '마지막 교체 비용'
-// (같은 항목·같은 날짜의 정비 기록이 있으면 중복이라 빼요)
+// 정비 내역 (정비 탭 아래쪽 목록)
 function maintCosts() {
-  const out = S.maint.map(r => ({ date: r.date || '', cost: num(r.cost), item: r.item, odo: num(r.odo), src: 'record', rec: r }));
+  return S.maint.map(r => ({ date: r.date || '', cost: num(r.cost), item: r.item, odo: num(r.odo), src: 'record', rec: r }));
+}
+// 소모품 교체비: 교체 항목에 직접 입력한 '마지막 교체일 · 비용' (정비 내역에는 넣지 않아요)
+// 같은 항목·같은 날짜의 정비 기록이 있으면 중복이라 빼요
+function partsCosts() {
+  const out = [];
   for (const iv of S.intervals) {
     if (iv.lastUnknown || !iv.lastDate || !(num(iv.lastCost) > 0)) continue;
     if (S.maint.some(r => r.item === iv.item && r.date === iv.lastDate)) continue;
@@ -207,9 +211,10 @@ function maintCosts() {
 function spendByMonth(keys) {
   const res = {};
   const nowKey = today().slice(0, 7);
-  for (const k of keys) res[k] = { fuel: 0, maint: 0, ins: 0, tax: 0 };
+  for (const k of keys) res[k] = emptyCats();
   for (const r of S.fuel) { const k = monthKey(r.date || ''); if (res[k]) res[k].fuel += num(r.amount); }
   for (const r of maintCosts()) { const k = monthKey(r.date); if (res[k]) res[k].maint += r.cost; }
+  for (const r of partsCosts()) { const k = monthKey(r.date); if (res[k]) res[k].parts += r.cost; }
   for (const r of S.tax) { const k = monthKey(r.date || ''); if (res[k]) res[k].tax += num(r.amount); }
   for (const r of S.insurance) {
     if (!r.start || !r.end) continue;
@@ -218,7 +223,7 @@ function spendByMonth(keys) {
     for (const k of keys) if (k >= s && k <= e && k <= nowKey) res[k].ins += num(r.monthly);
   }
   // 집계 시작 연도 이전 달은 0
-  if (spendFrom()) for (const k of keys) if (k < `${spendFrom()}-01`) res[k] = { fuel: 0, maint: 0, ins: 0, tax: 0 };
+  if (spendFrom()) for (const k of keys) if (k < `${spendFrom()}-01`) res[k] = emptyCats();
   return res;
 }
 // 지출 집계 시작 연도 (설정). 이전 기록은 지우지 않고 합계·이력에서만 빼요
@@ -237,7 +242,7 @@ function dataYears(all = false) {
   const minY = all ? 0 : spendFrom();
   const ys = new Set([thisY]);
   const add = d => { const y = parseInt(String(d || '').slice(0, 4), 10); if (y > 1990 && y <= thisY && y >= minY) ys.add(y); };
-  S.fuel.forEach(r => add(r.date)); maintCosts().forEach(r => add(r.date)); S.tax.forEach(r => add(r.date));
+  S.fuel.forEach(r => add(r.date)); maintCosts().forEach(r => add(r.date)); partsCosts().forEach(r => add(r.date)); S.tax.forEach(r => add(r.date));
   S.insurance.forEach(r => {
     const a = parseInt((r.start || '').slice(0, 4), 10), b = parseInt((r.end || '').slice(0, 4), 10);
     if (a && b) for (let y = a; y <= Math.min(b, thisY); y++) add(y + '-');
@@ -246,7 +251,7 @@ function dataYears(all = false) {
 }
 function yearTotals(y) {
   const sp = spendByMonth(yearMonths(y));
-  const t = { fuel: 0, maint: 0, ins: 0, tax: 0 };
+  const t = emptyCats();
   for (const k in sp) for (const c in t) t[c] += sp[k][c];
   return { t, sp, sum: sumObj(t) };
 }
@@ -262,8 +267,8 @@ function yearNavHtml() {
     <button data-act="year-move" data-year="${ys[i - 1] ?? ''}" ${i <= 0 ? 'disabled' : ''} aria-label="다음 연도">›</button>
   </span>`;
 }
-const CAT_C = { fuel: 'var(--fuel)', maint: 'var(--maint)', ins: 'var(--ins)', tax: 'var(--tax)' };
-const CAT_N = { fuel: '주유', maint: '정비', ins: '보험', tax: '자동차세' };
+const CAT_C = { fuel: 'var(--fuel)', maint: 'var(--maint)', parts: 'var(--parts)', ins: 'var(--ins)', tax: 'var(--tax)' };
+const CAT_N = { fuel: '주유', maint: '정비', parts: '소모품 교체', ins: '보험', tax: '자동차세' };
 function chartHtml(keys, sp, { amounts = true, label = k => Number(k.slice(5)) + '월' } = {}) {
   const max = Math.max(1, ...keys.map(k => sumObj(sp[k])));
   return `<div class="chart${amounts ? '' : ' compact'}">${keys.map(k => {
@@ -271,7 +276,7 @@ function chartHtml(keys, sp, { amounts = true, label = k => Number(k.slice(5)) +
     return `<div class="col">
       ${amounts ? `<div class="amt">${tot ? manwon(tot) : ''}</div>` : ''}
       <div class="stack" style="height:${Math.max(2, tot / max * 100)}%">
-        ${['fuel', 'maint', 'ins', 'tax'].map(c => o[c] ? `<i style="height:${o[c] / (tot || 1) * 100}%;background:${CAT_C[c]}"></i>` : '').join('')}
+        ${Object.keys(CAT_C).map(c => o[c] ? `<i style="height:${o[c] / (tot || 1) * 100}%;background:${CAT_C[c]}"></i>` : '').join('')}
       </div>
       <div class="lbl">${label(k)}</div></div>`;
   }).join('')}</div>`;
@@ -283,7 +288,8 @@ function lastMonths(n) {
   return out;
 }
 function yearMonths(y) { return Array.from({ length: 12 }, (_, i) => `${y}-${String(i + 1).padStart(2, '0')}`); }
-const sumObj = o => o.fuel + o.maint + o.ins + o.tax;
+const emptyCats = () => ({ fuel: 0, maint: 0, parts: 0, ins: 0, tax: 0 });
+const sumObj = o => o.fuel + o.maint + o.parts + o.ins + o.tax;
 
 function taxStatus(year) {
   const recs = S.tax.filter(r => String(r.year) === String(year));
@@ -386,7 +392,7 @@ const VIEWS = {
       <div class="section-title">연도별 지출 이력</div>
       <div class="list">${years.map(yy => {
         const t = yearTotals(yy);
-        const short = { fuel: '주유', maint: '정비', ins: '보험', tax: '세금' };
+        const short = { fuel: '주유', maint: '정비', parts: '소모품', ins: '보험', tax: '세금' };
         const parts = Object.keys(N).filter(c => t.t[c]).map(c => `${short[c]} ${manwon(t.t[c])}`).join(' · ');
         return `<button class="row ${yy === viewYear ? 'row-on' : ''}" data-act="year-move" data-year="${yy}">
           <div class="main"><div class="t">${yy}년${yy === y ? ' <span class="badge">올해</span>' : ''}</div>
@@ -435,18 +441,22 @@ const VIEWS = {
     const costs = allCosts.filter(c => counted(c.date)).sort((a, b) => b.date.localeCompare(a.date) || (b.odo - a.odo));
     const hiddenOld = allCosts.length - costs.length;
     const nav = yearNavHtml();
-    const inYear = costs.filter(c => c.date.startsWith(String(viewYear)));
-    const yAmt = inYear.reduce((a, c) => a + c.cost, 0);
-    const allAmt = costs.reduce((a, c) => a + c.cost, 0);
+    const parts = partsCosts().filter(c => counted(c.date));
+    const sumC = arr => arr.reduce((a, c) => a + c.cost, 0);
+    const inY = c => c.date.startsWith(String(viewYear));
+    const yMaint = sumC(costs.filter(inY)), yParts = sumC(parts.filter(inY));
+    const allAmt = sumC(costs) + sumC(parts);
     // 정비 내역을 연도별로 묶기
     const byYear = {};
     for (const c of costs) (byYear[c.date.slice(0, 4)] = byYear[c.date.slice(0, 4)] || []).push(c);
     const histYears = Object.keys(byYear).sort((a, b) => b.localeCompare(a));
     return `
       <div class="card">
-        <h2 class="h-nav"><span>정비비</span>${nav}</h2>
-        <div class="year-total">${won(yAmt)}</div>
-        <div class="muted">${viewYear}년 ${inYear.length}건 · 전체 누적 ${won(allAmt)}</div>
+        <h2 class="h-nav"><span>정비 · 소모품비</span>${nav}</h2>
+        <div class="year-total">${won(yMaint + yParts)}</div>
+        <div class="cat-row" style="--c:var(--maint)"><span class="n">정비</span><span class="bar"><i style="width:${yMaint + yParts ? yMaint / (yMaint + yParts) * 100 : 0}%"></i></span><span class="v">${won(yMaint)}</span></div>
+        <div class="cat-row" style="--c:var(--parts)"><span class="n">소모품</span><span class="bar"><i style="width:${yMaint + yParts ? yParts / (yMaint + yParts) * 100 : 0}%"></i></span><span class="v">${won(yParts)}</span></div>
+        <div class="muted" style="margin-top:6px">전체 누적 ${won(allAmt)} · 소모품비는 각 항목의 마지막 교체일 기준</div>
       </div>
 
       <div class="section-title">소모품 교체 주기 <button class="add-btn" data-act="add-interval">+ 항목 추가</button></div>
@@ -472,6 +482,7 @@ const VIEWS = {
           <div class="main"><div class="t">${esc(m.item)} <span class="muted" style="font-weight:400">${cycle}</span></div>
           <div class="s wrap">${sub}</div>${next ? `<div class="s wrap">${next}</div>` : ''}
           ${m.product || m.spec ? `<div class="s">📝 ${esc([m.product, m.spec].filter(Boolean).join(' · '))}</div>` : ''}
+          ${m.memo ? `<div class="s">💬 ${esc(m.memo.replace(/\s*\n\s*/g, ' '))}</div>` : ''}
           ${m.last ? `<div class="progress ${m.level === 'ok' ? '' : m.level}"><i style="width:${(m.ratio * 100).toFixed(0)}%"></i></div>` : ''}</div>
           <div class="r">${badge}</div>
         </button>`;
@@ -483,13 +494,6 @@ const VIEWS = {
         <div class="year-head"><span>${yy}년</span><span>${won(byYear[yy].reduce((a, c) => a + c.cost, 0))}</span></div>
         <div class="list">${byYear[yy].map(c => {
           const r = c.rec;
-          if (!r) { // 교체 항목에 직접 입력한 마지막 교체
-            const idx = S.intervals.findIndex(x => x.item === c.item);
-            return `<button class="row" data-act="edit-interval" data-idx="${idx}">
-              <div class="main"><div class="t">${esc(c.item)} <span class="badge gray">직접 입력</span></div>
-              <div class="s">${fmtDate(c.date)}${c.odo ? ' · ' + km(c.odo) : ''}</div></div>
-              <div class="r"><div class="t">${won(c.cost)}</div></div></button>`;
-          }
           return `<button class="row" data-act="edit-maint" data-id="${r.id}">
             <div class="main"><div class="t">${esc(r.item)}</div>
             <div class="s">${fmtDate(r.date)}${num(r.odo) ? ' · ' + km(num(r.odo)) : ''}${r.shop ? ' · ' + esc(r.shop) : ''}${r.memo ? ' · ' + esc(r.memo) : ''}</div></div>
@@ -569,7 +573,7 @@ const VIEWS = {
       <div class="card">
         <button class="btn danger" data-act="reset">모든 기록 지우기</button>
       </div>
-      <p class="muted" style="text-align:center">기록 ${S.fuel.length + S.maint.length + S.insurance.length + S.tax.length}건 · v2.2</p>
+      <p class="muted" style="text-align:center">기록 ${S.fuel.length + S.maint.length + S.insurance.length + S.tax.length}건 · v2.3</p>
     `;
   },
 };
@@ -614,7 +618,7 @@ function fieldHtml(fd, values) {
   if (fd.type === 'check') return `<div class="field check"><label><input type="checkbox" name="${fd.name}" ${v ? 'checked' : ''}> ${esc(fd.label)}</label>${hint}</div>`;
   let input;
   if (fd.type === 'select') input = `<select id="${id}" name="${fd.name}" ${req}>${fd.options.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
-  else if (fd.type === 'textarea') input = `<textarea id="${id}" name="${fd.name}" placeholder="${esc(fd.ph || '')}">${esc(v)}</textarea>`;
+  else if (fd.type === 'textarea') input = `<textarea id="${id}" name="${fd.name}" ${fd.short ? 'class="short" rows="2"' : ''} placeholder="${esc(fd.ph || '')}">${esc(v)}</textarea>`;
   else if (fd.type === 'num') input = `<input id="${id}" name="${fd.name}" type="text" inputmode="${fd.decimal ? 'decimal' : 'numeric'}" value="${esc(v)}" placeholder="${esc(fd.ph || '')}" ${req}>`;
   else if (fd.type === 'list') input = `<input id="${id}" name="${fd.name}" list="${id}_dl" value="${esc(v)}" placeholder="${esc(fd.ph || '')}" ${req}><datalist id="${id}_dl">${fd.options.map(o => `<option value="${esc(o)}">`).join('')}</datalist>`;
   else input = `<input id="${id}" name="${fd.name}" type="${fd.type || 'text'}" value="${esc(v)}" ${fd.past ? `max="${today()}"` : ''} placeholder="${esc(fd.ph || '')}" ${fd.ac ? `autocomplete="${fd.ac}" autocapitalize="none"` : ''} ${req}>`;
@@ -776,7 +780,7 @@ function intervalForm(idx) {
   const isNew = idx == null;
   const iv = isNew ? null : S.intervals[idx];
   // 이 항목의 교체 이력 (언제 얼마에 갈았는지)
-  const hist = isNew ? [] : maintCosts().filter(c => c.item === iv.item).sort((a, b) => b.date.localeCompare(a.date));
+  const hist = isNew ? [] : [...maintCosts(), ...partsCosts()].filter(c => c.item === iv.item).sort((a, b) => b.date.localeCompare(a.date));
   const histHtml = hist.length ? `<div class="hist">
       <div class="hist-title"><span>교체 이력 ${hist.length}건</span><span>총 ${won(hist.reduce((a, c) => a + c.cost, 0))}</span></div>
       ${hist.map(h => `<div class="kv"><span>${fmtDate(h.date)}${h.odo ? ' · ' + km(h.odo) : ''}${h.src === 'manual' ? ' (직접 입력)' : ''}</span><span>${h.cost ? won(h.cost) : '-'}</span></div>`).join('')}
@@ -794,10 +798,11 @@ function intervalForm(idx) {
         { name: 'lastDate', label: '마지막 교체일', type: 'date', past: true },
         { name: 'lastOdo', label: '그때 주행거리 (km)', type: 'num', ph: '모르면 비워두기' },
       ] },
-      { name: 'lastCost', label: '그때 비용 (원, 선택)', type: 'num', ph: '예: 75000', hint: '여기 적은 비용도 정비비 합계와 연도별 지출에 들어가요' },
+      { name: 'lastCost', label: '그때 비용 (원, 선택)', type: 'num', ph: '예: 75000', hint: '정비 내역에는 들어가지 않고, \'소모품 교체\' 비용으로 따로 합산돼요' },
       { name: 'lastUnknown', label: '언제 교체했는지 모름', type: 'check', hint: '정비 내역에 이 항목 기록이 있으면, 더 최근 날짜가 자동으로 쓰여요' },
       { name: 'product', label: '제품명 (선택)', ph: '예: 모빌1 5W-30' },
       { name: 'spec', label: '스펙 (선택)', ph: '예: 5W-30, 6L / 245/45R18' },
+      { name: 'memo', label: '메모 (선택)', type: 'textarea', short: true, ph: '예: 블루핸즈 교체, 다음엔 순정품으로' },
     ],
     extraHtml: isNew ? '' : `<button class="btn secondary" type="button" data-sheet="quick-maint" data-item="${esc(iv.item)}">오늘 교체했어요 · 정비 기록 추가</button>${histHtml}`,
     onSave(v) {
