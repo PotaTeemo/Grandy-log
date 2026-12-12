@@ -135,6 +135,7 @@ main {
 .row .main { flex: 1; min-width: 0; }
 .row .t { font-weight: 600; }
 .row .s { font-size: 12.5px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .s.wrap { white-space: normal; }
 .row .r { text-align: right; white-space: nowrap; }
 .row .r .t { font-weight: 700; }
 .badge {
@@ -174,12 +175,30 @@ main {
 .chart .stack i { display: block; width: 100%; }
 .chart .lbl { font-size: 11px; color: var(--sub); margin-top: 4px; }
 .chart .amt { font-size: 10.5px; color: var(--sub); margin-bottom: 3px; white-space: nowrap; }
+.chart.compact { height: 90px; gap: 4px; }
+.chart.compact .stack { max-width: 18px; }
+.h-nav { display: flex; align-items: center; justify-content: space-between; }
+.year-nav { display: inline-flex; align-items: center; gap: 4px; font-size: 15px; }
+.year-nav button {
+  border: 0; background: var(--primary-soft); color: var(--primary);
+  width: 30px; height: 30px; border-radius: 99px; font-size: 18px; line-height: 1;
+}
+.year-nav button:disabled { opacity: .3; }
+.year-nav b { min-width: 62px; text-align: center; }
+.year-total { font-size: 26px; font-weight: 800; letter-spacing: -.5px; margin: 2px 0 6px; }
+.row-on { background: var(--primary-soft); }
+.year-head {
+  display: flex; justify-content: space-between;
+  margin: 14px 4px 6px; font-size: 13px; font-weight: 700; color: var(--sub);
+}
+.hist { background: var(--card); border-radius: 12px; padding: 10px 14px; margin-top: 10px; }
+.hist-title { display: flex; justify-content: space-between; font-weight: 700; font-size: 14px; margin-bottom: 4px; }
 .legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--sub); margin-top: 10px; }
 .legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 4px; background: var(--c); }
 .cat-row { display: flex; align-items: center; gap: 10px; margin: 8px 0; font-size: 14px; }
 .cat-row .bar { flex: 1; height: 8px; background: var(--line); border-radius: 8px; overflow: hidden; }
 .cat-row .bar i { display: block; height: 100%; background: var(--c); }
-.cat-row .n { width: 54px; color: var(--sub); }
+.cat-row .n { width: 62px; color: var(--sub); white-space: nowrap; }
 .cat-row .v { width: 92px; text-align: right; font-weight: 600; }
 
 /* sheet */
