@@ -130,18 +130,22 @@ function currentOdo() {
 function fuelStats() {
   const list = S.fuel.slice().sort((a, b) => (a.date || '').localeCompare(b.date || '') || num(a.odo) - num(b.odo));
   const effById = {};
-  let lastFull = null, liters = 0, totKm = 0, totL = 0;
+  // 주행거리를 적은 기록(기준점) 두 개 사이에서 계산해요. 가득 주유가 아니어도 돼요.
+  //   연비 ≈ (뒤 기준점 km − 앞 기준점 km) ÷ (앞 기준점 다음 주유부터 뒤 기준점 주유까지 넣은 기름)
+  //   두 기준점에서 남은 기름이 비슷하다고 보는 추정치라서, 구간이 길수록(여러 번 주유할수록) 정확해져요.
+  //   사이에 넣은 기름 양을 모르는 기록(리터당 가격 없음)이 끼면 그 구간은 계산하지 않아요.
+  let anchor = null, liters = 0, broken = false, totKm = 0, totL = 0;
   for (const r of list) {
-    // 주행거리나 주유량을 모르는 기록이 끼면 그 구간은 연비를 계산할 수 없어서 새로 시작
-    if (!(num(r.odo) > 0) || !(num(r.liters) > 0)) { lastFull = null; liters = 0; continue; }
-    if (lastFull) liters += num(r.liters);
-    if (r.full) {
-      if (lastFull && liters > 0 && num(r.odo) > num(lastFull.odo)) {
-        const d = num(r.odo) - num(lastFull.odo);
+    if (anchor) {
+      if (num(r.liters) > 0) liters += num(r.liters); else broken = true;
+    }
+    if (num(r.odo) > 0 && (!anchor || num(r.odo) > num(anchor.odo))) {
+      if (anchor && !broken && liters > 0) {
+        const d = num(r.odo) - num(anchor.odo);
         effById[r.id] = d / liters;
         totKm += d; totL += liters;
       }
-      lastFull = r; liters = 0;
+      anchor = r; liters = 0; broken = false;
     }
   }
   const sortedEff = list.filter(r => effById[r.id]).map(r => effById[r.id]);
@@ -426,12 +430,12 @@ const VIEWS = {
           r.station ? esc(r.station) : '',
         ].filter(Boolean).join(' · ');
         return `<button class="row" data-act="edit-fuel" data-id="${r.id}">
-          <div class="main"><div class="t">${fmtDate(r.date)} ${r.full ? '' : '<span class="badge gray">부분</span>'}</div>
+          <div class="main"><div class="t">${fmtDate(r.date)} ${r.full ? '<span class="badge gray">가득</span>' : ''}</div>
           <div class="s">${info || '&nbsp;'}</div></div>
           <div class="r"><div class="t">${won(num(r.amount))}</div><div class="s">${eff ? eff.toFixed(1) + ' km/L' : ''}</div></div>
         </button>`;
-      }).join('')}</div>` : `<div class="card empty">아직 주유 기록이 없어요.<br>가득 주유를 두 번 이상 기록하면 연비가 계산돼요.</div>`}
-      <p class="muted">연비는 '가득 주유'와 다음 '가득 주유' 사이에 넣은 기름 양으로 계산해요. 주행거리나 리터당 가격을 비워둔 기록이 끼어 있으면 그 구간은 연비를 계산하지 않아요.</p>
+      }).join('')}</div>` : `<div class="card empty">아직 주유 기록이 없어요.<br>주행거리를 적은 주유가 두 번 생기면 연비가 계산돼요.</div>`}
+      <p class="muted">연비는 주행거리를 적은 두 주유 사이에 달린 거리 ÷ 그동안 넣은 기름으로 계산해요. 가득 주유가 아니어도 되고, 주행거리는 가끔(예: 한 달에 한 번)만 적어도 돼요. 남은 기름 양에 따라 오차가 있어서, 여러 번 주유한 뒤 적을수록 정확해요. 리터당 가격을 비워 둔 주유가 끼어 있으면 그 구간은 계산하지 않아요.</p>
     `;
   },
 
@@ -573,7 +577,7 @@ const VIEWS = {
       <div class="card">
         <button class="btn danger" data-act="reset">모든 기록 지우기</button>
       </div>
-      <p class="muted" style="text-align:center">기록 ${S.fuel.length + S.maint.length + S.insurance.length + S.tax.length}건 · v2.3</p>
+      <p class="muted" style="text-align:center">기록 ${S.fuel.length + S.maint.length + S.insurance.length + S.tax.length}건 · v2.4</p>
     `;
   },
 };
@@ -675,8 +679,8 @@ function fuelForm(rec) {
         { name: 'amount', label: '금액 (원)', type: 'num', required: true, ph: '50000' },
         { name: 'unitPrice', label: '리터당 가격 (원, 선택)', type: 'num', ph: '1650' },
       ] },
-      { name: 'odo', label: '주행거리 (km, 선택)', type: 'num', ph: `현재 ${Math.round(currentOdo()).toLocaleString()}`, hint: '계기판의 누적 주행거리(ODO)예요. 주행거리와 리터당 가격을 넣고 가득 주유하면 연비가 계산돼요' },
-      { name: 'full', label: '가득 주유 (연비 계산에 사용)', type: 'check' },
+      { name: 'odo', label: '주행거리 (km, 선택)', type: 'num', ph: `현재 ${Math.round(currentOdo()).toLocaleString()}`, hint: '계기판의 누적 주행거리(ODO)예요. 매번 안 적어도 돼요. 가끔 적어 두면 그 사이 연비가 계산돼요' },
+      { name: 'full', label: '가득 주유 (선택, 기록용)', type: 'check' },
       { name: 'station', label: '주유소 (선택)', ph: 'OO주유소' },
       { name: 'memo', label: '메모 (선택)', type: 'textarea' },
     ],
