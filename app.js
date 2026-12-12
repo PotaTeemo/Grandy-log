@@ -217,13 +217,26 @@ function spendByMonth(keys) {
     // 아직 오지 않은 달의 보험료는 '쓴 돈'에 넣지 않아요
     for (const k of keys) if (k >= s && k <= e && k <= nowKey) res[k].ins += num(r.monthly);
   }
+  // 집계 시작 연도 이전 달은 0
+  if (spendFrom()) for (const k of keys) if (k < `${spendFrom()}-01`) res[k] = { fuel: 0, maint: 0, ins: 0, tax: 0 };
   return res;
 }
-// 기록이 있는 연도들 (최신순, 올해는 항상 포함)
-function dataYears() {
+// 지출 집계 시작 연도 (설정). 이전 기록은 지우지 않고 합계·이력에서만 빼요
+// 값이 없으면 2026년부터 (2026년부터 새로 시작하기로 함). '전체'를 고르면 'all'
+const SPEND_FROM_DEFAULT = 2026;
+function spendFrom() {
+  const v = S.car.spendFrom;
+  if (v === undefined || v === '') return SPEND_FROM_DEFAULT;
+  const y = parseInt(v, 10); return y > 1990 ? y : 0;
+}
+const counted = d => !spendFrom() || String(d || '').slice(0, 4) >= String(spendFrom());
+
+// 기록이 있는 연도들 (최신순, 올해는 항상 포함). all=true 이면 집계 시작 연도와 상관없이 전부
+function dataYears(all = false) {
   const thisY = new Date().getFullYear();
+  const minY = all ? 0 : spendFrom();
   const ys = new Set([thisY]);
-  const add = d => { const y = parseInt(String(d || '').slice(0, 4), 10); if (y > 1990 && y <= thisY) ys.add(y); };
+  const add = d => { const y = parseInt(String(d || '').slice(0, 4), 10); if (y > 1990 && y <= thisY && y >= minY) ys.add(y); };
   S.fuel.forEach(r => add(r.date)); maintCosts().forEach(r => add(r.date)); S.tax.forEach(r => add(r.date));
   S.insurance.forEach(r => {
     const a = parseInt((r.start || '').slice(0, 4), 10), b = parseInt((r.end || '').slice(0, 4), 10);
@@ -418,7 +431,9 @@ const VIEWS = {
 
   maint() {
     const st = maintStatus();
-    const costs = maintCosts().sort((a, b) => b.date.localeCompare(a.date) || (b.odo - a.odo));
+    const allCosts = maintCosts();
+    const costs = allCosts.filter(c => counted(c.date)).sort((a, b) => b.date.localeCompare(a.date) || (b.odo - a.odo));
+    const hiddenOld = allCosts.length - costs.length;
     const nav = yearNavHtml();
     const inYear = costs.filter(c => c.date.startsWith(String(viewYear)));
     const yAmt = inYear.reduce((a, c) => a + c.cost, 0);
@@ -481,6 +496,7 @@ const VIEWS = {
             <div class="r"><div class="t">${won(num(r.cost))}</div></div>
           </button>`;
         }).join('')}</div>`).join('') : `<div class="card empty">아직 정비 기록이 없어요.</div>`}
+      ${hiddenOld ? `<p class="muted">${spendFrom()}년 이전 정비 ${hiddenOld}건은 합계와 목록에서 빠져 있어요. 기록은 지우지 않아서 교체 시기 계산에는 계속 쓰여요. (설정 → 차량 정보에서 바꿀 수 있어요)</p>` : ''}
     `;
   },
 
@@ -553,7 +569,7 @@ const VIEWS = {
       <div class="card">
         <button class="btn danger" data-act="reset">모든 기록 지우기</button>
       </div>
-      <p class="muted" style="text-align:center">기록 ${S.fuel.length + S.maint.length + S.insurance.length + S.tax.length}건 · v2.1</p>
+      <p class="muted" style="text-align:center">기록 ${S.fuel.length + S.maint.length + S.insurance.length + S.tax.length}건 · v2.2</p>
     `;
   },
 };
@@ -736,7 +752,7 @@ function taxForm(rec) {
 function carForm() {
   openSheet({
     title: '차량 정보',
-    values: S.car,
+    values: { ...S.car, spendFromSel: spendFrom() ? spendFrom() + '년부터' : '전체 (처음부터)' },
     fields: [
       { name: 'name', label: '차 이름', required: true, ph: '예: 아반떼 CN7' },
       { row: [
@@ -745,8 +761,15 @@ function carForm() {
       ] },
       { name: 'fuelType', label: '연료', type: 'select', options: ['휘발유', '경유', 'LPG', '하이브리드', '전기'] },
       { name: 'odo', label: '현재 주행거리 (km)', type: 'num', hint: '주유·정비 기록 중 가장 큰 주행거리가 자동으로 반영돼요' },
+      { name: 'spendFromSel', label: '지출 집계 시작', type: 'select',
+        options: ['전체 (처음부터)', ...[...new Set([...dataYears(true), SPEND_FROM_DEFAULT])].sort((a, b) => a - b).map(y => y + '년부터')],
+        hint: '이전 기록은 지우지 않고, 지출 합계와 연도별 이력에서만 빼요' },
     ],
-    onSave(v) { Object.assign(S.car, v); return [{ t: 'car' }]; },
+    onSave(v) {
+      const sel = v.spendFromSel; delete v.spendFromSel;
+      v.spendFrom = sel && sel.endsWith('년부터') ? String(parseInt(sel, 10)) : 'all';
+      Object.assign(S.car, v); return [{ t: 'car' }];
+    },
   });
 }
 function intervalForm(idx) {
